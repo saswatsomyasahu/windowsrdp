@@ -5,6 +5,7 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 120
 
     steps:
       - name: Verify Windows runner
@@ -12,19 +13,6 @@ jobs:
           if ($env:RUNNER_OS -ne 'Windows') {
             throw "Expected a Windows runner."
           }
-
-      - name: Download
-        run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
-
-      - name: Extract
-        run: Expand-Archive ngrok.zip
-
-      - name: Auth
-        run: |
-          if (-not $Env:NGROK_AUTH_TOKEN) { throw "NGROK_AUTH_TOKEN secret is missing!" }
-          .\ngrok\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
-        env:
-          NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
 
       - name: Enable TS
         run: Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
@@ -34,9 +22,21 @@ jobs:
       - run: Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
 
       - name: Set RDP Password
-        run: Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "Password@123" -Force)
-
-      - name: Create Tunnel
-        run: .\ngrok\ngrok.exe tcp 3389 --log=stdout
+        run: Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText $Env:RDP_PASSWORD -Force)
         env:
-          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+          RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      - name: Show Tailscale IP & Keep Session Alive
+        run: |
+          $ip = tailscale ip -4
+          Write-Host "========================================="
+          Write-Host "Connect via Remote Desktop to: $ip"
+          Write-Host "Username: runneradmin"
+          Write-Host "========================================="
+          # Keep runner alive until cancelled (or timeout-minutes expires)
+          while ($true) { Start-Sleep -Seconds 60 }
